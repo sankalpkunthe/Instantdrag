@@ -3,6 +3,9 @@ import "./App.css";
 import StarBackground from "./StarBackground";
 import { Boxes } from "./components/ui/background-boxes";
 import { useNavigate } from "react-router-dom";
+import { useEffect } from "react";
+import { FaTrash, FaUpload, FaPen, FaPlay, FaSpinner } from "react-icons/fa"; //for icon
+
 
 function App() {
 
@@ -26,12 +29,57 @@ function App() {
   const [showSidebar, setShowSidebar] = useState(false);
   const [uploadedImage, setUploadedImage] = useState(null);
   const [previewMode, setPreviewMode] = useState(false);
-
+  const [isLoading, setIsLoading] = useState(false);
+  const [imgHeight, setImgHeight] = useState(null);
+  const [imgSize, setImgSize] = useState({ width: 0, height: 0 });
 
 
   const imageRef = useRef(null);
   const fileInputRef = useRef(null);
 
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (imageRef.current) {
+        const rect = imageRef.current.getBoundingClientRect();
+        setImgSize({
+          width: rect.width,
+          height: rect.height
+        });
+        setImgHeight(rect.height);
+      }
+    };
+
+    window.addEventListener("resize", handleResize);
+
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+
+  useEffect(() => {
+    const fetchImages = async () => {
+      try {
+        const userId = localStorage.getItem("userId");
+        if(!userId) return;
+
+        const res = await fetch(`http://127.0.0.1:8000/get-images?user_id=${userId}`);
+        const data = await res.json();
+
+        const formatted = data.images.map((img, index) => ({
+          id: img.id,
+          name: `instadrag${index + 1}`,
+          src: `http://127.0.0.1:8000/${img.path}`
+        }));
+
+        setSavedImages(formatted);
+      
+      } catch (err) {
+        console.error("Failed to load images", err);
+      }
+    };
+
+    fetchImages();
+  }, []);
 
   const handleImageUpload = (e) => {
     const file = e.target.files[0];
@@ -48,12 +96,13 @@ function App() {
   const getRelativeCoords = (e) => {
     const rect = imageRef.current.getBoundingClientRect();
     return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top
+      x: (e.clientX - rect.left) / rect.width,
+      y: (e.clientY - rect.top) / rect.height
     };
   };
 
  const handleMouseDown = (e) => {
+    if (isLoading) return;
     setIsDragging(true);
     const start = getRelativeCoords(e);
     setCurrentArrow({ start, end: start });
@@ -82,7 +131,7 @@ function App() {
 
 
   const sendDragToBackend = async () => {
-
+    setIsLoading(true);
   console.log("Apply refinement clicked");
   console.log("Arrows:", arrows);
 
@@ -140,10 +189,12 @@ function App() {
     }));
 
     formData.append("coordinates", JSON.stringify(scaledArrows));
+    const userId = localStorage.getItem("userId");
 
+    formData.append("user_id", userId);
 
     console.log("Sending request to backend...");
-
+    console.log("USER ID:", userId);
     const response = await fetch("http://127.0.0.1:8000/edit-image", {
       method: "POST",
       body: formData
@@ -157,19 +208,17 @@ function App() {
     const imageURL = URL.createObjectURL(imageBlob);
 
     setResultImage(imageURL);
+    setIsLoading(false);
 
   } catch (error) {
     console.error("Backend error:", error);
+    setIsLoading(false);
   }
 
-};
+}
 
-
-
-
-  return (
-    <>
-
+return (
+  <>
     <input
       type="file"
       accept="image/*"
@@ -190,211 +239,290 @@ function App() {
         <span className="sidebar-tooltip">Saved Images</span>
       </div>
 
-    {showSidebar && (
-      <div
-        className="sidebar-overlay"
-          onClick={() => setShowSidebar(false)}
-      />
-    )}
-
-    <div className={`sidebar ${showSidebar ? "open" : ""}`}>
-      <div className="sidebar-header">
-      <div className="user-email">{maskedEmail}</div>
-
-      <button
-        className="logout-btn"
-        onClick={() => {
-          localStorage.removeItem("userEmail");
-          navigate("/");
-        }}
-      >
-        Logout
-      </button>
-    </div>
-      <h3>Saved Images</h3>
-
-      {savedImages.length === 0 && <p>No images saved</p>}
-
-      {savedImages.map((img, index) => (
-      <div
-        key={index}
-        className="saved-item"
-        onClick={() => setResultImage(img.src)}
-      >
-        {img.name}
-      </div>
-    ))}
-  </div>
-
-</div>
-
-    <div className = "container">
-      <h1>InstantDrag</h1>
-
-      <div className="image-wrapper" >
-
-        {!uploadedImage && (
-        <div className="upload-box">
-          <p>Upload an image</p>
-
-          {/* <input
-            type="file"
-            accept="image/*"
-            onChange={handleImageUpload}
-          /> */}
-        </div>
-        )}
-
-        {uploadedImage && previewMode && (
-          <div className="preview-box">
-            <img src={uploadedImage} className="main-image" />
-
-            <div className="preview-buttons">
-              <button
-                className="discard-btn"
-                onClick={() => {
-                  setUploadedImage(null);
-                  setPreviewMode(false);
-                  setArrows([]);
-                  setResultImage(null);
-                }}
-              >Discard
-              </button>
-
-              <button
-                className="apply-btn"
-                onClick={() => {
-                  setPreviewMode(false);
-                }}
-              > Continue
-              </button>
-            </div>
-          </div>
-        )}
-
-        {uploadedImage && !previewMode && (
-        <>
-          <img
-            ref={imageRef}
-            src={uploadedImage}
-            alt="Editable"
-            className="main-image"
-            draggable={false}
-          />
-
+      {showSidebar && (
         <div
-          className="interaction-layer"
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
+          className="sidebar-overlay"
+          onClick={() => setShowSidebar(false)}
         />
+      )}
 
-          <svg className="arrow-layer">
-
-            {arrows.map((arrow, index) => (
-              <line 
-                key={index}
-                x1={arrow.start.x}
-                y1={arrow.start.y}
-                x2={arrow.end.x}
-                y2={arrow.end.y}
-                stroke="red"
-                strokeWidth="2"
-                markerEnd="url(#arrowhead)"
-              />
-            ))}
-
-            {currentArrow && (
-              <line
-                x1={currentArrow.start.x}
-                y1={currentArrow.start.y}
-                x2={currentArrow.end.x}
-                y2={currentArrow.end.y}
-                stroke="red"
-                strokeWidth="2"
-                markerEnd="url(#arrowhead)"
-              />
-            )}
-
-            <defs>
-              <marker
-                id="arrowhead"
-                markerWidth="7"
-                markerHeight="5"
-                refX="7"
-                refY="2.5"
-                orient="auto"
-              >
-                <polygon points="0 0, 7 2.5, 0 5" fill="red" />
-              </marker>
-            </defs>
-          </svg>
-        </>
-        )}
-      </div>
-
-      <div className="button-row">
-        <button
-          onClick={sendDragToBackend}
-          disabled={arrows.length===0}
-          className="apply-btn"
-        >
-          Apply Refinement
-        </button>
-
-        <button
-          onClick={() => fileInputRef.current.click()}
-          className="apply-btn"
-        >
-          Upload New Image
-        </button>
-
-        <button
-          onClick={resetArrows}
-          className="reset-btn"
-        >
-          Reset
-        </button>
-      </div>
-
-      {resultImage && (
-        <div className="result-card">
-          <h2>Refined Result</h2>
-
-          <img
-            src={resultImage}
-            alt="Refined"
-            className="result-image"
-          />
-
-          <div className="result-buttons">
-            <button
-              className="save-btn"
-              onClick={() => {
-              const newImage = {
-              name: `instantdrag${savedImages.length + 1}.jpg`,
-              src: resultImage
-            };
-
-            setSavedImages(prev => [...prev, newImage]);
-            setResultImage(null);
-            }}
-            >
-            Save
-          </button>
+      <div className={`sidebar ${showSidebar ? "open" : ""}`}>
+        <div className="sidebar-header">
+          <div className="user-email">{maskedEmail}</div>
 
           <button
-            className="discard-btn"
-            onClick={() => setResultImage(null)}
+            className="logout-btn"
+            onClick={() => {
+              localStorage.removeItem("userEmail");
+              navigate("/");
+            }}
           >
-            Discard
+            Logout
           </button>
+        </div>
+
+        <h3>Saved Images</h3>
+
+        {savedImages.length === 0 && <p>No images saved</p>}
+
+        {savedImages.map((img) => (
+          <div key={img.id} className="saved-item">
+            <span onClick={() => window.open(img.src, "_blank")}>
+              {img.name}
+            </span>
+
+            <button
+              style={{ marginLeft: "10px", color: "red" }}
+              onClick={async () => {
+                try {
+                  await fetch(
+                    `http://127.0.0.1:8000/delete-image/${img.id}`,
+                    { method: "DELETE" }
+                  );
+
+                  setSavedImages((prev) =>
+                    prev.filter((i) => i.id !== img.id)
+                  );
+                } catch (err) {
+                  console.error("Delete failed", err);
+                }
+              }}
+            >
+              <FaTrash />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+
+    <div className="container">
+      <div className="main-layout">
+
+        <div className="left-panel">
+          <h1>InstantDrag</h1>
+
+          <div className= {`image-wrapper ${uploadedImage && !previewMode ? "draw-mode": ""}`}>
+
+            {!uploadedImage && (
+              <div className="upload-box">
+                <FaUpload />
+                <p>Upload an image</p>
+              </div>
+            )}
+
+            {uploadedImage && previewMode && (
+              <div className="preview-box">
+                <img src={uploadedImage} className="main-image" />
+
+                <div className="preview-buttons">
+                  <button
+                    className="discard-btn"
+                    onClick={() => {
+                      setUploadedImage(null);
+                      setPreviewMode(false);
+                      setArrows([]);
+                      setResultImage(null);
+                    }}
+                  >
+                    Discard
+                  </button>
+
+                  <button
+                    className="save-btn"
+                    onClick={() => setPreviewMode(false)}
+                  >
+                    Continue
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {uploadedImage && !previewMode && (
+              <>
+                <img
+                  ref={imageRef}
+                  src={uploadedImage}
+                  alt="Editable"
+                  className="main-image"
+                  draggable={false}
+                  onLoad={(e) => {
+                    const rect = e.target.getBoundingClientRect();
+                    setImgHeight(rect.height);
+                    setImgSize({ width: rect.width, height: rect.height });
+                  }}
+                />
+
+                <div
+                  className="interaction-layer"
+                  style= {{
+                    cursor: isLoading ? "not-allowed" : "crosshair",
+                  }}
+                  onMouseDown={handleMouseDown}
+                  onMouseMove={handleMouseMove}
+                  onMouseUp={handleMouseUp}
+                />
+
+                <svg className="arrow-layer">
+                  {arrows.map((arrow, index) => (
+                    <line
+                      key={index}
+                      x1={arrow.start.x * imgSize.width}
+                      y1={arrow.start.y * imgSize.height}
+                      x2={arrow.end.x * imgSize.width}
+                      y2={arrow.end.y * imgSize.height}
+                      stroke="red"
+                      strokeWidth="2"
+                      markerEnd="url(#arrowhead)"
+                    />
+                  ))}
+
+                  {currentArrow && (
+                    <line
+                      x1={currentArrow.start.x * imgSize.width}
+                      y1={currentArrow.start.y * imgSize.height}
+                      x2={currentArrow.end.x * imgSize.width}
+                      y2={currentArrow.end.y * imgSize.height}
+                      stroke="red"
+                      strokeWidth="2"
+                      markerEnd="url(#arrowhead)"
+                    />
+                  )}
+
+                  <defs>
+                    <marker
+                      id="arrowhead"
+                      markerWidth="7"
+                      markerHeight="5"
+                      refX="7"
+                      refY="2.5"
+                      orient="auto"
+                    >
+                      <polygon points="0 0, 7 2.5, 0 5" fill="red" />
+                    </marker>
+                  </defs>
+                </svg>
+              </>
+            )}
+          </div>
+
+          <div className="button-row">
+            <button
+              onClick={sendDragToBackend}
+              disabled={arrows.length === 0}
+              className="apply-btn"
+            >
+              Apply Refinement
+            </button>
+
+            <button
+              onClick={() => fileInputRef.current.click()}
+              className="apply-btn"
+              disabled={isLoading}
+            >
+              Upload New Image
+            </button>
+
+            <button
+              onClick={resetArrows}
+              className="reset-btn"
+              disabled={isLoading}
+            >
+              Reset
+            </button>
           </div>
         </div>
-      )}
+
+        <div className="right-panel">
+          <h1>Refined Result</h1>
+
+          <div className="result-box">
+
+            {!uploadedImage && (
+              <div className="status-box">
+                <FaUpload />
+                Upload image to get refined output
+              </div>
+            )}
+
+            {uploadedImage && arrows.length === 0 && !isLoading && !resultImage && (
+              <div className="status-box">
+                <FaPen />
+                Please give input arrows
+              </div>              
+            )}
+
+            {uploadedImage && arrows.length > 0 && !isLoading && !resultImage && (
+              <div className="status-box">
+                <FaPlay />
+                Please press "Apply Refinement" to proceed
+              </div>
+            )}
+
+            {isLoading && (
+              <div className="status-box">
+                <FaSpinner className="spin" />
+                Processing...
+              </div>
+            )}
+
+            {resultImage && !isLoading && (
+              
+                <img
+                  src={resultImage}
+                  alt="Refined"
+                  className="result-image"
+                  
+                />)}
+            </div>
+            {resultImage && !isLoading && (
+                <div className="result-buttons">
+                  <button
+                    className="save-btn"
+                    onClick={async () => {
+                      try {
+                        const userId = localStorage.getItem("userId");
+
+                        const res = await fetch(resultImage);
+                        const blob = await res.blob();
+
+                        const formData = new FormData();
+                        formData.append("image", blob, "result.jpg");
+                        formData.append("user_id", userId);
+
+                        await fetch("http://127.0.0.1:8000/save-image", {
+                          method: "POST",
+                          body: formData
+                        });
+
+                        const newImage = {
+                          name: `instantdrag${savedImages.length + 1}.jpg`,
+                          src: resultImage
+                        };
+
+                        setSavedImages(prev => [...prev, newImage]);
+
+                      } catch (err) {
+                        console.error("Save failed:", err);
+                      }
+                    }}
+                  >
+                    Save
+                  </button>
+
+                  <button
+                    className="discard-btn"
+                    onClick={() => setResultImage(null)}
+                  >
+                    Discard
+                  </button>
+                </div>
+            )}
+          
+        </div>
+
+      </div>
     </div>
   </>
-  );
+);
 }
-
 export default App;

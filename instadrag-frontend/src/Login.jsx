@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { useState, useEffect } from "react";
+import { FaEnvelope, FaLock } from "react-icons/fa";
 import "./Login.css";
 
 export default function Login() {
@@ -26,6 +27,12 @@ export default function Login() {
     return () => clearInterval(interval);
   }, []);
 
+  const handleInputChange = (setter) => (e) => {
+    setter(e.target.value);
+    setError("");
+    setMessage("");
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setError("");
@@ -42,13 +49,18 @@ export default function Login() {
 
     if(response.ok){
       localStorage.setItem("userEmail", email);
+      localStorage.setItem("userId", data.user_id);
       navigate("/app");
     } else{
       setError(data.error);
+      setEmail("");
+      setPassword("");
     }
 
     } catch {
       setError("Server error");
+      setEmail("");
+      setPassword("");
     }
   };
 
@@ -91,30 +103,42 @@ export default function Login() {
     
       
       <div className="form-side">
-        <h2>Welcome to InstaDrag</h2>
+        <h1 className="heading">Welcome to InstaDrag</h1>
         <div className="login-card">
 
           <form onSubmit={handleLogin} className="login-form">
             
-            <div className="input-group">
-              <label>Email</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
+      <div className="input-group">
+        <div className="input-row">
+          <div className="label-icon">
+            <label>Email</label>
+            <FaEnvelope className="icon" />
+          </div>
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={handleInputChange(setEmail)}
+            placeholder="Enter your email"
+          />
+        </div>
+      </div>
 
-            <div className="input-group">
-              <label>Password</label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
+      <div className="input-group">
+        <div className="input-row">
+          <div className="label-icon">
+            <label>Password</label>
+            <FaLock className="icon" />
+          </div>
+          <input
+            type="password"
+            required
+            value={password}
+            onChange={handleInputChange(setPassword)}
+            placeholder="Enter your password"
+          />
+        </div>
+      </div>
 
             {error && <p style={{ color: "red" }}>{error}</p>}
             {message && <p style={{ color: "green" }}>{message}</p>}
@@ -129,6 +153,9 @@ export default function Login() {
               Register
             </button>
 
+            <p onClick={() => navigate("/about")} className="about-link">
+              Learn more about InstaDrag →
+            </p>
           </form>
 
         </div>

@@ -6,6 +6,10 @@ import os
 import requests
 import json
 
+from models import User
+from db import SessionLocal
+from passlib.hash import bcrypt
+
 app = Flask(__name__) #backend-server is created
 CORS(app)
 
@@ -24,22 +28,19 @@ def save_users(users):
 
 @app.route("/register", methods=["POST"])
 def register():
+    db = SessionLocal()
     data = request.json
 
-    email = data.get("email", "").strip().lower()
-    password = data.get("password", "").strip()
+    email = data.get("email").strip().lower()
+    password = bcrypt.hash(data.get("password", "")[:72])
 
-    users = load_users()
-
-    if email in users:
+    existing = db.query(User).filter(User.email == email).first()
+    if existing:
         return jsonify({"error": "User already exists"}), 400
 
-    users[email] = {
-        "password": password,
-        "images": []
-    }
-
-    save_users(users)
+    user = User(email=email, password=password)
+    db.add(user)
+    db.commit()
 
     return jsonify({"message": "User registered successfully"})
 
@@ -47,20 +48,21 @@ def register():
 
 @app.route("/login", methods=["POST"])
 def login():
+    db = SessionLocal()
     data = request.json
 
-    email = data.get("email", "").strip().lower()
-    password = data.get("password", "").strip()
+    email = data.get("email").strip().lower()
+    password = data.get("password")[:72]
 
-    users = load_users()
+    user = db.query(User).filter(User.email == email).first()
 
-    if email not in users:
+    if not user:
         return jsonify({"error": "User not found"}), 404
-
-    if users[email]["password"] != password:
+    
+    if not bcrypt.verify(password, user.password):
         return jsonify({"error": "Incorrect password"}), 401
 
-    return jsonify({ "message": "Login successful"})
+    return jsonify({ "message": "Login successful", "user_id": user.id})
 
 if __name__ == "__main__":
     app.run(debug=True)

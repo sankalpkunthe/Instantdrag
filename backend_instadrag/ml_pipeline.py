@@ -65,9 +65,8 @@ def process_image(image_bytes, points):
     
 # 2. Create Drag Map (Tensors use [Row, Col] which is [Y, X])
     drag_map = torch.zeros(1, 2, 256, 256).to(device)
-    for p in points:
-        # Explicitly unpack to avoid confusion
-        sx, sy, tx, ty = p, p, p, p
+    for sx, sy, tx, ty in points:
+        
         
         # Scale to 256
         sx256, sy256 = int(sx * 256 / 512), int(sy * 256 / 512)
@@ -155,19 +154,19 @@ def process_image(image_bytes, points):
         flow, size=(64, 64), mode="bilinear", align_corners=False
     )
     
-    #flow_scaled = flow_scaled * 2.5
+    flow_scaled = flow_scaled * 2.5
     flow_scaled=torch.clamp(flow_scaled,-1,1)
     flow_scaled = flow_scaled.to(device=device, dtype=torch.float16)
     
     # Use autocast and no_grad for inference stability
     with torch.no_grad():
-        with torch.cuda.amp.autocast(enabled=(device == "cuda")):
+        with torch.amp.autocast('cuda', enabled=(device == "cuda")):
             result = pipe(
                 image=image,
                 flow=flow_scaled,
-                num_inference_steps=50,
-                image_guidance_scale=2.0,
-                flow_guidance_scale=1.5
+                num_inference_steps=30,
+                image_guidance_scale=9.0,
+                flow_guidance_scale=2.0
                 #negative_prompt="scattered, noisy, grainy, blurry, distorted, low quality, artifacts"
             )
     
