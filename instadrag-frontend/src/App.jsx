@@ -32,10 +32,53 @@ function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [imgHeight, setImgHeight] = useState(null);
   const [imgSize, setImgSize] = useState({ width: 0, height: 0 });
+  const [prompt, setPrompt] = useState("");
+  const [refinedImage, setRefinedImage] = useState(null);
+  const [isRefining, setIsRefining] = useState(false);
 
 
   const imageRef = useRef(null);
   const fileInputRef = useRef(null);
+
+
+  const handleTextRefinement = async () => {
+    setIsRefining(true);
+    setRefinedImage(null);
+    try {
+      const res = await fetch(resultImage);
+      const blob = await res.blob();
+
+      const formData = new FormData();
+      formData.append("image", blob, "refine.jpg");
+      formData.append("prompt", prompt);
+
+      const response = await fetch("http://127.0.0.1:5000/refine-text", {
+        method: "POST",
+        body: formData
+      });
+
+      const newBlob = await response.blob();
+      const newURL = URL.createObjectURL(newBlob);
+      setRefinedImage(newURL);
+      setIsRefining(false);
+
+    } catch (err) {
+      console.error(err);
+      setIsRefining(false);
+    }
+  };
+
+
+  useEffect(() => {
+    if (imageRef.current) {
+      const rect = imageRef.current.getBoundingClientRect();
+      setImgSize({
+        width: rect.width,
+        height: rect.height
+      });
+      setImgHeight(rect.height);
+    }
+  }, [refinedImage, resultImage]);
 
 
   useEffect(() => {
@@ -170,21 +213,15 @@ function App() {
 
     formData.append("image", blob, "input.jpg");
     
-    
-
-    const rect = img.getBoundingClientRect();
-
-    const scaleX = img.naturalWidth / rect.width;
-    const scaleY = img.naturalHeight / rect.height;
 
     const scaledArrows = arrows.map(arrow => ({
       start: {
-        x: arrow.start.x * scaleX,
-        y: arrow.start.y * scaleY
+        x: arrow.start.x * 512,
+        y: arrow.start.y * 512
       },
       end: {
-        x: arrow.end.x * scaleX,
-        y: arrow.end.y * scaleY
+        x: arrow.end.x * 512,
+        y: arrow.end.y * 512
       }
     }));
 
@@ -208,6 +245,8 @@ function App() {
     const imageURL = URL.createObjectURL(imageBlob);
 
     setResultImage(imageURL);
+    setRefinedImage(null);
+    setPrompt("");
     setIsLoading(false);
 
   } catch (error) {
@@ -295,7 +334,9 @@ return (
       </div>
     </div>
 
-    <div className="container">
+    <div className="container"
+      style={{width: refinedImage ? "80vw" : "65vw"}}
+    >
       <div className="main-layout">
 
         <div className="left-panel">
@@ -432,7 +473,7 @@ return (
           </div>
         </div>
 
-        <div className="right-panel">
+        <div className={refinedImage ? "middle-panel": "right-panel"}>
           <h1>Refined Result</h1>
 
           <div className="result-box">
@@ -466,59 +507,127 @@ return (
             )}
 
             {resultImage && !isLoading && (
-              
-                <img
-                  src={resultImage}
-                  alt="Refined"
-                  className="result-image"
-                  
-                />)}
+                
+                  <img src={resultImage} className="result-image" />
+            )}
             </div>
+
+            {resultImage && !isLoading && (
+              <div className="semantic-refinement">
+
+                <textarea
+                  placeholder="Describe further refinement (e.g. add sunset, improve lighting...)"
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                />
+              </div>
+            )}
+            
             {resultImage && !isLoading && (
                 <div className="result-buttons">
                   <button
-                    className="save-btn"
-                    onClick={async () => {
-                      try {
-                        const userId = localStorage.getItem("userId");
+                  onClick={handleTextRefinement}
+                  disabled={!prompt || isRefining}
+                  className="text-btn"
+                >
+                  Refine with Text
+                </button>
 
-                        const res = await fetch(resultImage);
-                        const blob = await res.blob();
+                <button
+                  className="save-btn"
+                  onClick={async () => {
+                    try {
+                      const userId = localStorage.getItem("userId");
 
-                        const formData = new FormData();
-                        formData.append("image", blob, "result.jpg");
-                        formData.append("user_id", userId);
+                      const res = await fetch(resultImage);
+                      const blob = await res.blob();
 
-                        await fetch("http://127.0.0.1:8000/save-image", {
-                          method: "POST",
-                          body: formData
-                        });
+                      const formData = new FormData();
+                      formData.append("image", blob, "result.jpg");
+                      formData.append("user_id", userId);
 
-                        const newImage = {
-                          name: `instantdrag${savedImages.length + 1}.jpg`,
-                          src: resultImage
-                        };
+                      await fetch("http://127.0.0.1:8000/save-image", {
+                        method: "POST",
+                        body: formData
+                      });
 
-                        setSavedImages(prev => [...prev, newImage]);
+                      const newImage = {
+                        name: `instantdrag${savedImages.length + 1}.jpg`,
+                        src: resultImage
+                      };
 
-                      } catch (err) {
-                        console.error("Save failed:", err);
-                      }
-                    }}
-                  >
-                    Save
-                  </button>
+                      setSavedImages(prev => [...prev, newImage]);
 
-                  <button
-                    className="discard-btn"
-                    onClick={() => setResultImage(null)}
-                  >
-                    Discard
-                  </button>
-                </div>
+                    } catch (err) {
+                      console.error("Save failed:", err);
+                    }
+                  }}
+                >
+                  Save
+                </button>
+
+                <button
+                  className="discard-btn"
+                  onClick={() => setResultImage(null)}
+                >
+                  Discard
+                </button>
+              </div>
             )}
           
         </div>
+
+        {refinedImage && !isRefining && (
+          <div className="right-panel">
+            <h1>Text Refined</h1>
+
+            <div className="result-box">
+              <img src={refinedImage} className="result-image" />
+            </div>
+
+            <div className="result-buttons">
+              <button
+                className="save-btn"
+                onClick={async () => {
+                  try {
+                    const userId = localStorage.getItem("userId");
+
+                    const res = await fetch(refinedImage);
+                    const blob = await res.blob();
+
+                    const formData = new FormData();
+                    formData.append("image", blob, "result.jpg");
+                    formData.append("user_id", userId);
+
+                    await fetch("http://127.0.0.1:8000/save-image", {
+                      method: "POST",
+                      body: formData
+                    });
+
+                    const newImage = {
+                      name: `instantdrag${savedImages.length + 1}.jpg`,
+                      src: refinedImage
+                    };
+
+                    setSavedImages(prev => [...prev, newImage]);
+
+                  } catch (err) {
+                    console.error("Save failed:", err);
+                  }
+                }}
+              >
+                Save
+              </button>
+
+              <button
+                className="discard-btn"
+                onClick={() => setRefinedImage(null)}
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
 
       </div>
     </div>

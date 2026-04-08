@@ -10,7 +10,7 @@ export default function Login() {
     "https://arxiv.org/html/2409.08857v2/x1.png",
     "https://joonghyuk.com/instantdrag-web/static/images/general_scene.png",
     "/login_img.png",
-    "https://picsum.photos/1200/900?4",
+    "/login_img2.jpeg",
   ];
 
   const [current, setCurrent] = useState(0);

@@ -4,6 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import io
 import sys
+# import joblib
 import torchvision.transforms as T
 from PIL import Image
 from safetensors.torch import load_file
@@ -38,14 +39,62 @@ def load_models():
         "weights/flowdiffusion",
         torch_dtype=torch.float16
     ).to(device)
-    
+
+    pipe.safety_checker = None
+
+    # m= [flowgen, pipe ]
+    # joblib.dump(m, 'model.pkl')
+
+    # model = joblib.load('model.pkl')
+    # flowgen = model[0]
+    # pipe = model[1]
     # --- STABILITY FIX: Force VAE to Float32 ---
     # This prevents the "scattered" pixel bug common in local 16-bit runs
-    pipe.vae.to(dtype=torch.float32) 
+    # pipe.vae.to(dtype=torch.float32) 
+
+def match_color_distribution(source, target, strength=0.5):
+    """
+    Match target image colors to source using mean/std normalization
+    strength: 0.0 = no correction, 1.0 = full correction
+    """
+    source_arr = np.array(source).astype(np.float32)
+    target_arr = np.array(target).astype(np.float32)
     
-    pipe.safety_checker = None
-    if device == "cuda":
-        pipe.enable_attention_slicing()
+    # Calculate mean and std for each RGB channel
+    for channel in range(3):
+        source_mean = source_arr[:,:,channel].mean()
+        source_std = source_arr[:,:,channel].std()
+        
+        target_mean = target_arr[:,:,channel].mean()
+        target_std = target_arr[:,:,channel].std()
+        
+        # Normalize target to match source distribution
+        if target_std > 0:
+            normalized = (target_arr[:,:,channel] - target_mean) / target_std
+            normalized = normalized * source_std + source_mean
+            
+            # Blend between original and corrected (NEW!)
+            target_arr[:,:,channel] = (1 - strength) * target_arr[:,:,channel] + strength * normalized
+    
+    # Clip to valid range
+    target_arr = np.clip(target_arr, 0, 255).astype(np.uint8)
+    
+    return Image.fromarray(target_arr)
+
+
+def blend_with_original(source, target, blend_ratio=0.15):
+    """
+    Blend a small percentage of original image back in
+    """
+    source_arr = np.array(source).astype(np.float32)
+    target_arr = np.array(target).astype(np.float32)
+    
+    blended = (1 - blend_ratio) * target_arr + blend_ratio * source_arr
+    blended = np.clip(blended, 0, 255).astype(np.uint8)
+    
+    return Image.fromarray(blended)
+
+
 
 def process_image(image_bytes, points):
     global flowgen, pipe
@@ -66,20 +115,17 @@ def process_image(image_bytes, points):
 # 2. Create Drag Map (Tensors use [Row, Col] which is [Y, X])
     drag_map = torch.zeros(1, 2, 256, 256).to(device)
     for sx, sy, tx, ty in points:
-        
-        
         # Scale to 256
-        sx256, sy256 = int(sx * 256 / 512), int(sy * 256 / 512)
-        tx256, ty256 = int(tx * 256 / 512), int(ty * 256 / 512)
+        sx256, sy256 = (sx * 256 / 512), (sy * 256 / 512)
+        tx256, ty256 = (tx * 256 / 512), (ty * 256 / 512)
         
         # Tensor Indexing: [Batch, Channel, Y, X]
         # Use .clamp_ to ensure we stay within the 256x256 boundary
-        r = max(0, min(255, sy256)) 
-        c = max(0, min(255, sx256))
+        r = int(round(max(0, min(255, sy256))))
+        c = int(round(max(0, min(255, sx256))))
         
         drag_map[0, 0, r, c] = (tx256 - sx256) / 256.0 # Horizontal Delta
         drag_map[0, 1, r, c] = (ty256 - sy256) / 256.0 # Vertical Delta
-        
     flowgen_input = torch.cat([img_tensor, drag_map], dim=1)
     
     # 3. Generate Optical Flow
@@ -110,7 +156,7 @@ def process_image(image_bytes, points):
     # Blue flow vectors
     plt.quiver(
         x_ds, y_ds,
-        dx_ds, -dy_ds,
+        dx_ds, dy_ds,
         color='blue',
         angles='xy',
         scale_units='xy',
@@ -154,24 +200,26 @@ def process_image(image_bytes, points):
         flow, size=(64, 64), mode="bilinear", align_corners=False
     )
     
-    flow_scaled = flow_scaled * 2.5
+    # flow_scaled = flow_scaled * 0.5
     flow_scaled=torch.clamp(flow_scaled,-1,1)
-    flow_scaled = flow_scaled.to(device=device, dtype=torch.float16)
-    
+    flow_scaled = flow_scaled.to(dtype=pipe.unet.dtype)
     # Use autocast and no_grad for inference stability
-    with torch.no_grad():
-        with torch.amp.autocast('cuda', enabled=(device == "cuda")):
-            result = pipe(
-                image=image,
-                flow=flow_scaled,
-                num_inference_steps=30,
-                image_guidance_scale=9.0,
-                flow_guidance_scale=2.0
-                #negative_prompt="scattered, noisy, grainy, blurry, distorted, low quality, artifacts"
-            )
+    with torch.no_grad(), torch.amp.autocast('cuda'):
+        result = pipe(
+            image=image,
+            flow=flow_scaled,
+            num_inference_steps=50,
+            image_guidance_scale=9.0,
+            flow_guidance_scale=2.0
+            # negative_prompt="blurry, distorted, deformed face, low quality"
+        )
     
     edited_image = result.images[0]
     
+    # After generating edited_image:
+    edited_image = match_color_distribution(image, edited_image, strength= 0.5)
+    edited_image = blend_with_original(image, edited_image, blend_ratio=0.15)
+
     # Create a 1x2 grid to show Original vs Edited
     fig, axes = plt.subplots(1, 2, figsize=(10, 5))
     

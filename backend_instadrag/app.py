@@ -1,6 +1,10 @@
 from flask import Flask, request, jsonify
-from qwen_semantic import qwen_semantic_reasoning
 from flask_cors import CORS #for cross platform integration of front-end and back-end
+from diffusers import StableDiffusionInstructPix2PixPipeline
+import torch
+from PIL import Image
+import io
+
 
 import os
 import requests
@@ -13,19 +17,45 @@ from passlib.hash import bcrypt
 app = Flask(__name__) #backend-server is created
 CORS(app)
 
-USERS_FILE = "user.json"
+device = "cuda" if torch.cuda.is_available() else "cpu"
 
-def load_users():
-   if not os.path.exists(USERS_FILE):
-      return {}
-   with open(USERS_FILE, "r") as f:
-      return json.load(f)
-   
-def save_users(users):
-   with open(USERS_FILE, "w") as f:
-      json.dump(users, f)
+pipe = StableDiffusionInstructPix2PixPipeline.from_pretrained(
+    "timbrooks/instruct-pix2pix",
+    torch_dtype=torch.float16
+).to(device)
+
+pipe.enable_attention_slicing()
+pipe.enable_model_cpu_offload()
 
 
+@app.route("/refine-text", methods=["POST"])
+def refine_text():
+    try:
+        image_file = request.files["image"]
+        prompt = request.form.get("prompt")
+
+        image = Image.open(image_file).convert("RGB")
+
+        
+        image = image.resize((512, 512))
+
+        result = pipe(
+            prompt=prompt,
+            image=image,
+            num_inference_steps=20,
+            image_guidance_scale=2.0
+        ).images[0]
+
+        img_io = io.BytesIO()
+        result.save(img_io, format="JPEG")
+        img_io.seek(0)
+
+        return img_io.getvalue(), 200, {"Content-Type": "image/jpeg"}
+
+    except Exception as e:
+        return {"error": str(e)}, 500
+    
+    
 @app.route("/register", methods=["POST"])
 def register():
     db = SessionLocal()
